@@ -433,6 +433,7 @@ See [CHANGELOG.md](./CHANGELOG.md) for the full list and migration notes.
 - [fhe-attack-replay](https://github.com/BAder82t/fhe-attack-replay): replays published FHE attacks against your library and parameters, as a CI gate.
 - [fairlearn-fhe](https://github.com/BAder82t/fairlearn-fhe): Fairlearn metrics on encrypted predictions.
 - [regaudit-fhe](https://github.com/BAder82t/regaudit-fhe): signed, checkable evidence for AI audits.
+- [VaultBytes Verify](https://github.com/BAder82t/verify-action): checks that an FHE library computes the right answer, on every push (private pilot).
 
 All projects are listed in the [VaultBytes open-source index](https://github.com/BAder82t/vaultbytes-oss).
 

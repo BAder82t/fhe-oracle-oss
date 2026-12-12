@@ -428,6 +428,14 @@ See [CHANGELOG.md](./CHANGELOG.md) for the full list and migration notes.
 - **TenSEAL adapter** — `pip install fhe-oracle[tenseal]`
   installs a native CKKS backend for real encrypted runs.
 
+## Related VaultBytes projects
+
+- [fhe-attack-replay](https://github.com/BAder82t/fhe-attack-replay): replays published FHE attacks against your library and parameters, as a CI gate.
+- [fairlearn-fhe](https://github.com/BAder82t/fairlearn-fhe): Fairlearn metrics on encrypted predictions.
+- [regaudit-fhe](https://github.com/BAder82t/regaudit-fhe): signed, checkable evidence for AI audits.
+
+All projects are listed in the [VaultBytes open-source index](https://github.com/BAder82t/vaultbytes-oss).
+
 ## Licensing
 
 AGPL-3.0-or-later. See [LICENSE](./LICENSE). Historical open-core split

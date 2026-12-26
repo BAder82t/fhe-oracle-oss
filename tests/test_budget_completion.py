@@ -64,9 +64,10 @@ def test_reported_false_pass():
 
 
 # A 2% bug is found by 500 uniform samples with probability 0.99996, and by the 150 of the random floor alone
-# with 0.95. The floor of 36/40 allows for the second case, when CMA-ES spends the rest on background error.
+# with 0.95; for 1/60 of the box (x[0] > 2.9) the floor's figure is 0.92. The lower limits allow for the second
+# case, when CMA-ES spends the rest on background error.
 @pytest.mark.parametrize("background", BACKGROUNDS)
-@pytest.mark.parametrize("share, least", [(0.08, 40), (0.05, 39), (0.02, 36)])
+@pytest.mark.parametrize("share, least", [(0.08, 40), (0.05, 39), (0.02, 36), (1 / 60, 34)])
 @pytest.mark.parametrize("region", [_face, _inner])
 @pytest.mark.parametrize("tool", ["fheoracle", "restarts", "autooracle"])
 def test_detection_against_uniform_random(tool, region, share, least, background):

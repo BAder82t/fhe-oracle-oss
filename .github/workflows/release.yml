@@ -1,6 +1,7 @@
 name: Release
 
 # Publishes fhe-oracle to PyPI when a v* tag is pushed.
+# Every CI job (tests, lint, native TenSEAL) must pass on the tagged commit first.
 # Uses PyPI Trusted Publishing (OIDC) — no API tokens stored.
 # Configure the matching publisher at:
 #   https://pypi.org/manage/project/fhe-oracle/settings/publishing/
@@ -15,7 +16,13 @@ on:
   workflow_dispatch:
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   build:
+    needs: ci
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +43,7 @@ jobs:
           path: dist/
 
   publish:
-    needs: build
+    needs: [ci, build]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:

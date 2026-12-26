@@ -42,10 +42,21 @@ The fix:
   `random_topup_evals`. The Markdown report shows requested and completed evaluations
   in place of `Trials`, and says when CMA-ES stopped early.
 
-After the fix, over 40 seeds and `n_trials=500`, `FHEOracle` finds bugs covering 8%
-and 5% of the box on every seed, and 2% on at least 39, with background error 0 or
-1e-7. Uniform random sampling finds all of them on every seed. For small bugs with
-little surrounding error, `FHEOracle` is therefore no better than random sampling.
+**What to expect after the fix.** With `n_trials=500`, `FHEOracle` finds bugs covering
+8% and 5% of the box on 40 of 40 seeds. It can still miss smaller ones, where uniform
+random sampling found every one:
+
+| Bug size | Background error | `FHEOracle` | Uniform random |
+|---|---|---|---|
+| 2% (`x[0] > 2.88`) | zero or constant 1e-7 | 400/400 seeds | 400/400 |
+| 2% (`x[0] > 2.88`) | varying, about 1e-7 | 388–394/400 | 400/400 |
+| 1.7% (`x[0] > 2.9`) | zero or constant 1e-7 | 400/400 | 400/400 |
+| 1.7% (`x[0] > 2.9`) | varying, about 1e-7 | 378–385/400 | 400/400 |
+
+When the background varies, CMA-ES follows it, and only the 30% random floor samples
+the whole box. Over a single set of 40 seeds, 1.7% bugs were found on as few as 37. For
+small bugs with little surrounding error, uniform random sampling is the better choice:
+pass `random_floor=1.0`.
 
 ### Changed behaviour
 

@@ -35,7 +35,7 @@ class HybridResult:
 
     oracle_result: OracleResult
     empirical_result: Optional[EmpiricalResult]
-    union_verdict: str          # "PASS" iff both legs PASS; "FAIL" if either FAILs
+    union_verdict: str          # "PASS" iff both legs PASS; "FAIL" if either FAILs; else "INCONCLUSIVE"
     max_error: float            # max across legs
     worst_input: Any            # input (list or ndarray) from the leg with larger max_error
     source: str                 # "oracle" | "empirical"
@@ -125,6 +125,8 @@ def run_hybrid(
     # Union: FAIL if either FAILs; PASS only if both PASS.
     if oracle_result.verdict == "FAIL" or empirical_result.verdict == "FAIL":
         union_verdict = "FAIL"
+    elif oracle_result.verdict != "PASS":  # INCONCLUSIVE: the oracle leg did not complete
+        union_verdict = oracle_result.verdict
     else:
         union_verdict = "PASS"
 

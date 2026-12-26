@@ -1,5 +1,11 @@
 # FHE Oracle Benchmarks
 
+> **The committed results predate 0.7.1 and were not re-run.** They used
+> `FHEOracle` as it was in 0.7.0 or earlier: no uniform random floor by default,
+> and CMA-ES could stop before spending the budget. Scripts that use the defaults
+> will not reproduce them on 0.7.1. Pass `random_floor=0.0` for the old floor, or
+> install the version each report records.
+
 Reproducible circuits that compare FHE Oracle (CMA-ES adversarial
 search) against random sampling in the same evaluation budget.
 

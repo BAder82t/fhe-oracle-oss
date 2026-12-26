@@ -94,8 +94,7 @@ def test_boundary_probe_is_cheap_and_recycled_on_interior_landscape(monkeypatch)
     ao = AutoOracle(plain, fhe, bounds)
     result = ao.run(n_trials=200, seed=1)
     assert seen["calls_at_entry"] - ao.probe_result.n_evals <= 4
-    # Two calls are held back: the inner re-measurement and a possible witness re-measurement.
-    assert seen["n_trials"] == 200 - seen["calls_at_entry"] - 2
+    assert seen["n_trials"] == 200 - seen["calls_at_entry"] - 1  # held back: the re-measurement
     assert not all(abs(v) == 3.0 for v in result.worst_input)
 
 
@@ -150,8 +149,8 @@ def test_boundary_witness_is_remeasured_like_the_search_witness():
     assert result.search_max_error == pytest.approx(0.011)
     assert result.max_error == pytest.approx(0.011)
     assert result.verdict == "FAIL"
-    # Two re-measurements (search witness, then the vertex); everything else is in n_trials.
-    assert len(calls) == result.n_trials + 2
+    # One re-measurement, of the winning witness; everything else is in n_trials.
+    assert len(calls) == result.n_trials + 1
 
 
 def test_boundary_witness_matches_a_logged_evaluation():

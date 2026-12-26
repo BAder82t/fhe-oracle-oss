@@ -12,7 +12,7 @@ Public API
     oracle = FHEOracle(plaintext_fn, fhe_fn, input_dim, input_bounds)
     result = oracle.run(n_trials=500, threshold=0.01)
 
-    result.verdict      # "PASS" or "FAIL"
+    result.verdict      # "PASS", "FAIL" or "INCONCLUSIVE" (budget not completed)
     result.max_error    # largest divergence found
     result.worst_input  # input vector that triggered max_error
 """
@@ -33,6 +33,8 @@ from .fitness import DivergenceFitness, EvaluationError, absolute_error, finite_
 from .guarantees import CoverageCertificate
 from .multi_output import MultiOutputFitness, MultiOutputMode
 from .seeds import fallback_corner_seeds
+
+DEFAULT_RANDOM_FLOOR = 0.3  # share of n_trials drawn uniformly when input_bounds are set
 
 
 def _build_seeds(
@@ -89,6 +91,16 @@ class OracleResult:
     class_flip : bool, optional
         Multi-output rank modes only: an argmax flip was seen during
         search or at the re-measurement; a flip means FAIL.
+    evals_requested, evals_completed : int, optional
+        Evaluations asked for and made. ``FHEOracle`` counts search
+        evaluations (its one re-measurement is extra); ``AutoOracle``
+        counts every evaluation. With fewer completed than requested the
+        verdict is ``"INCONCLUSIVE"``, never ``"PASS"``, unless
+        ``allow_early_stop=True`` was set.
+    cma_stop_reason : str, optional
+        pycma's stop condition(s) when CMA-ES ended before the budget.
+    random_topup_evals : int
+        Uniform random evaluations made after CMA-ES ended early.
     strategy_used, subspace_dim, n_projections, n_anchors,
     projection_index, probe_max, fallback_taken
         Set only by :class:`~fhe_oracle.subspace.SubspaceOracle`;
@@ -118,12 +130,18 @@ class OracleResult:
     search_max_error: Optional[float] = None
     remeasured_error: Optional[float] = None
     class_flip: Optional[bool] = None
+    evals_requested: Optional[int] = None
+    evals_completed: Optional[int] = None
+    cma_stop_reason: Optional[str] = None
+    random_topup_evals: int = 0
 
     def __repr__(self) -> str:
+        of = f"/{self.evals_requested}" if self.evals_requested is not None else ""
+        done = self.n_trials if self.evals_completed is None else self.evals_completed
         return (
             f"OracleResult(verdict={self.verdict!r}, "
             f"max_error={self.max_error:.6e}, "
-            f"trials={self.n_trials}, "
+            f"trials={done}{of}, "
             f"elapsed={self.elapsed_seconds:.2f}s)"
         )
 
@@ -203,6 +221,17 @@ class FHEOracle:
         Initial mean. Defaults to the midpoint of input_bounds or zeros.
     seed : int, optional
         Random seed for reproducibility.
+    random_floor : float, optional
+        Share of ``n_trials`` spent on uniform random samples before CMA-ES.
+        Default 0.3 with ``input_bounds`` (0.0 in 0.7.0 and earlier) and 0.0
+        without. The best sample then starts CMA-ES (``warm_start``), unless
+        ``x0`` was given and ``random_floor`` was not.
+    allow_early_stop : bool, default False
+        CMA-ES can stop long before ``n_trials``, for example when every score
+        is equal. By default the rest of the budget goes to uniform random
+        samples; without ``input_bounds`` there is no box to sample, so the
+        run warns and returns ``"INCONCLUSIVE"`` unless a violation was found.
+        True accepts the early stop, and PASS then covers fewer evaluations.
     w_div : float, default 1.0
         Weight for pure divergence in the noise-guided fitness
         (applied only when ``adapter`` is supplied). The historical
@@ -230,7 +259,7 @@ class FHEOracle:
         heuristic_which: tuple[str, ...] = ("mm", "ds", "nt"),
         heuristic_k: int = 10,
         heuristic_tau: Optional[float] = None,
-        random_floor: float = 0.0,
+        random_floor: Optional[float] = None,
         warm_start: bool = True,
         warm_sigma_scale: float = 0.2,
         restarts: int = 0,
@@ -251,6 +280,7 @@ class FHEOracle:
         rank_weight: float = 1.0,
         batch_fhe_fn: Optional[Callable[[list[list[float]]], Any]] = None,
         on_evaluation: Optional[Callable[[dict[str, Any]], None]] = None,
+        allow_early_stop: bool = False,
     ) -> None:
         if input_dim <= 0:
             raise ValueError("input_dim must be a positive integer")
@@ -267,6 +297,9 @@ class FHEOracle:
                 "(no adapter or custom fitness object)"
             )
 
+        if random_floor is None:
+            random_floor = DEFAULT_RANDOM_FLOOR if input_bounds is not None else 0.0
+            warm_start = warm_start and x0 is None  # keep a caller's start point
         if not (0.0 <= random_floor <= 1.0):
             raise ValueError("random_floor must be in [0.0, 1.0]")
         if restarts < 0:
@@ -357,6 +390,7 @@ class FHEOracle:
 
         self._batch_fhe_fn = batch_fhe_fn
         self._on_evaluation = on_evaluation
+        self._allow_early_stop = bool(allow_early_stop)
         self._n_events = 0
 
         # Adaptive + diversity configuration (default OFF -> existing
@@ -396,13 +430,17 @@ class FHEOracle:
         n_trials: int = 500,
         threshold: float = 1e-2,
         verbose: bool = False,
+        _presearch: Optional[tuple[list[float], float]] = None,
     ) -> OracleResult:
         """Execute the adversarial search.
 
         Parameters
         ----------
         n_trials : int
-            Maximum number of fitness evaluations. Default 500.
+            Number of fitness evaluations. Default 500. All are spent, except
+            after an adaptive early stop on a violation, with
+            ``allow_early_stop=True``, or if CMA-ES stops with no
+            ``input_bounds``. ``adaptive`` may extend it.
         threshold : float
             PASS/FAIL cut-off on max divergence. Default 1e-2.
         verbose : bool
@@ -437,6 +475,7 @@ class FHEOracle:
         adaptive_stop_reason: Optional[str] = None
         adaptive_extensions_used = 0
         diversity_injections = 0
+        cma_stops: list[str] = []
 
         # --- Random floor phase (A1 + A4) ---
         b_rand = int(self._random_floor * n_trials)
@@ -595,7 +634,7 @@ class FHEOracle:
                         max_error=max(0.0, best_score),
                         sigma=float(es.sigma),
                     )
-                    if adaptive_budget.should_stop():
+                    if adaptive_budget.should_stop() and self._violation_seen(best_score, threshold):
                         adaptive_stop_reason = "early_stop_fail_found"
                         break
                     if adaptive_budget.should_switch():
@@ -646,6 +685,7 @@ class FHEOracle:
 
                 if cma_evals >= b_cma:
                     break
+            cma_stops = [str(k) for k in es.stop()]
         elif b_cma > 0 and self._restarts > 0:
             # IPOP/BIPOP restart loop.
             if self._bounds is None:
@@ -759,12 +799,49 @@ class FHEOracle:
                     if cma_evals_total >= b_cma:
                         break
 
+                cma_stops += [str(k) for k in es.stop()]
                 if run_index > 0:
                     n_restarts_used += 1
                 current_popsize = int(
                     current_popsize * self._restart_popsize_factor
                 )
                 run_index += 1
+
+        # --- Unspent budget ---
+        # CMA-ES can stop after one generation (all scores equal), and restarts can run out.
+        cma_stop_reason: Optional[str] = None
+        random_topup_evals = 0
+        unspent = n_trials - total_evals
+        if unspent > 0 and adaptive_stop_reason != "early_stop_fail_found":
+            cma_stop_reason = ", ".join(dict.fromkeys(cma_stops)) or "restarts exhausted"
+            if self._allow_early_stop:
+                pass
+            elif self._bounds is not None:
+                rng_topup = np.random.default_rng(
+                    (self._seed if self._seed is not None else 0) ^ 0x70B0B
+                )
+                topup_xs = rng_topup.uniform(
+                    [lo for lo, _ in self._bounds],
+                    [hi for _, hi in self._bounds],
+                    size=(unspent, self._input_dim),
+                ).tolist()
+                for x, s in zip(topup_xs, self._score_batch(topup_xs)):
+                    total_evals += 1
+                    if s > best_score:
+                        best_score = s
+                        best_input = list(x)
+                random_topup_evals = unspent
+            else:
+                warnings.warn(
+                    f"fhe-oracle: CMA-ES stopped early ({cma_stop_reason}) after {total_evals} of "
+                    f"{n_trials} evaluations, and without input_bounds the rest cannot be sampled. "
+                    "Set input_bounds, or allow_early_stop=True to accept fewer.",
+                    RuntimeWarning,
+                    stacklevel=2,
+                )
+        # A larger witness from the caller's own counted evaluations (AutoOracle's probes).
+        if _presearch is not None and _presearch[1] > best_score:
+            best_input, best_score = list(_presearch[0]), float(_presearch[1])
 
         elapsed = time.perf_counter() - t0
 
@@ -794,7 +871,12 @@ class FHEOracle:
             or bool(flip)
             or (search_max is not None and search_max >= threshold)
         )
-        verdict = "FAIL" if failed else "PASS"
+        if failed:
+            verdict = "FAIL"
+        elif total_evals < n_trials and not self._allow_early_stop:
+            verdict = "INCONCLUSIVE"
+        else:
+            verdict = "PASS"
 
         return OracleResult(
             verdict=verdict,
@@ -813,6 +895,10 @@ class FHEOracle:
             search_max_error=search_max,
             remeasured_error=remeasured,
             class_flip=flip if rank_mode else None,
+            evals_requested=int(n_trials),
+            evals_completed=total_evals,
+            cma_stop_reason=cma_stop_reason,
+            random_topup_evals=random_topup_evals,
         )
 
     def shrink(
@@ -957,6 +1043,16 @@ class FHEOracle:
             threshold=threshold,
             n_evals=n_evals,
         )
+
+    def _violation_seen(self, best_score: float, threshold: float) -> bool:
+        """Whether the search has already made this run a FAIL; a high score alone may not have."""
+        if isinstance(self._fitness, MultiOutputFitness):
+            rank_mode = self._fitness.mode != MultiOutputMode.MAX_ABSOLUTE
+            return bool(self._fitness.max_abs_seen >= threshold or (rank_mode and self._fitness.flip_seen))
+        if isinstance(self._fitness, DivergenceFitness):
+            return self._fitness._reduce is np.max and best_score >= threshold
+        # A custom fitness is the measurement itself only when there is no model to re-measure with.
+        return self._adapter is None and self._fhe_fn is None and best_score >= threshold
 
     def _score(self, x: list[float], kind: str = "search") -> float:
         score = finite_score(self._fitness.score(x))

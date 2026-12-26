@@ -25,7 +25,7 @@ pip install "fhe-oracle[concrete]"    # TFHE via Concrete ML
 
 ```python
 import numpy as np
-from fhe_oracle import FHEOracle
+from fhe_oracle import check
 
 def plaintext_fn(x):
     return float(np.sum(np.asarray(x) ** 2))
@@ -39,28 +39,26 @@ def fhe_fn(x):
     amp = 100.0 if v > 8.0 else 1.0
     return plaintext_fn(x) + base * amp
 
-oracle = FHEOracle(
-    plaintext_fn=plaintext_fn,
-    fhe_fn=fhe_fn,
-    input_dim=4,
-    input_bounds=[(-3.0, 3.0)] * 4,
-    seed=0,
-)
-result = oracle.run(n_trials=300, threshold=1e-3)
-print(result.verdict)      # "FAIL"
-print(result.max_error)    # ~3.6e-2
-print(result.worst_input)  # ~[3.0, 3.0, 3.0, -3.0]
+result = check(plaintext_fn, fhe_fn, input_bounds=[(-3.0, 3.0)] * 4,
+               n_trials=300, threshold=1e-3, seed=0)
+print(result.oracle_result)
+print(result.oracle_result.worst_input)  # a corner of the box, e.g. [3.0, -3.0, 3.0, 3.0]
+print(result.report)                     # full report, with a shrunk witness
 ```
 
 Output:
 
 ```
-OracleResult(verdict='FAIL', max_error=3.593336e-02, trials=304, elapsed=0.05s)
+OracleResult(verdict='FAIL', max_error=3.600000e-02, trials=300/300, elapsed=0.03s)
 ```
 
 Swap the fixture for a real `fhe_fn` (e.g. `concrete-ml`'s
 `predict_proba(x, fhe="execute")`) and the oracle will search
 adversarially for inputs that break precision.
+
+> **Using 0.7.0 or earlier?** `FHEOracle` could return PASS after as few as 8
+> evaluations. Upgrade to 0.7.1 and re-run any PASS you got from it; see the
+> [changelog](CHANGELOG.md).
 
 ## Why this exists
 
@@ -99,13 +97,18 @@ python benchmarks/sigmoid_defect_benchmark.py --seed 42
 - **Adapters** for OpenFHE, Concrete ML, and TenSEAL connect supported
   circuits to divergence search. Optional plugins can supply additional
   fitness functions. Synthetic checks can run without native FHE libraries.
-- **Output**: PASS/FAIL verdict, worst input, optional witness shrinking and
+- **Output**: PASS/FAIL/INCONCLUSIVE verdict, worst input, optional witness shrinking and
   fault localisation, and a structured JSON/Markdown report for artefact upload.
 
 ## Benchmarks
 
-See [benchmarks/](./benchmarks/README.md) for reproducible circuits. The
-results below come from real TenSEAL CKKS runs during 0.7.0 development, with
+See [benchmarks/](./benchmarks/README.md) for reproducible circuits.
+
+**All results in this section predate 0.7.1 and were not re-run.** `FHEOracle
+defaults` below means the 0.7.0 defaults, without the 30% uniform random floor
+that 0.7.1 adds, and `AutoOracle`'s inner search changed the same way.
+
+The results below come from real TenSEAL CKKS runs during 0.7.0 development, with
 every model evaluation counted; each report records its commit. Studies A–C
 were pre-registered in
 [benchmarks/preregistration_2026-09-15.md](benchmarks/preregistration_2026-09-15.md)
@@ -163,8 +166,16 @@ are compatible; higher-dimensional shapes must match. `EvaluationError`
 is exported for callers to catch. Custom fitness implementations must
 propagate backend failures and return finite scores.
 
-`n_trials` caps model evaluations; one extra evaluation re-measures the
-reported witness. Adaptive mode may extend its budget by design.
+`n_trials` is the number of model evaluations. `FHEOracle` makes one more to
+re-measure the reported witness; `AutoOracle` and `check()` include it. If
+CMA-ES stops early, uniform random samples spend the rest. The result and the
+report show both `evals_requested` and `evals_completed`. Adaptive mode may
+extend its budget by design.
+
+A run that completed fewer evaluations than requested, with no violation, is
+`INCONCLUSIVE`, never `PASS`. This happens when CMA-ES stops early and there are
+no `input_bounds` to sample, and the run also warns. To accept fewer evaluations,
+pass `allow_early_stop=True`. In CI, treat anything but `PASS` as a failure.
 
 On noisy backends such as CKKS, every encryption adds fresh noise, so the
 same seed can follow a different search path. Compare methods across several
@@ -173,7 +184,7 @@ within noise of the threshold can still re-measure below it; the unshrunk
 witness is the stronger reproduction.
 
 The CLI exits **0** for PASS, **1** for a measured precision FAIL and
-**2** for a model, configuration or evaluation error. In CI, treat every
+**2** for an `INCONCLUSIVE` run or a model, configuration or evaluation error. In CI, treat every
 nonzero exit as a blocked check. Some backend/property callbacks may
 propagate their original exception; they never imply a successful check.
 
@@ -236,21 +247,18 @@ Drop `oracle_check.py` at your repo root:
 
 ```python
 import os
-from fhe_oracle import FHEOracle
+from fhe_oracle import check
 from my_model import plaintext_fn, fhe_fn
 
-oracle = FHEOracle(
-    plaintext_fn=plaintext_fn,
-    fhe_fn=fhe_fn,
-    input_dim=10,
+result = check(
+    plaintext_fn,
+    fhe_fn,
     input_bounds=[(-3.0, 3.0)] * 10,
-)
-result = oracle.run(
     n_trials=int(os.environ.get("ORACLE_N_TRIALS", "500")),
     threshold=float(os.environ.get("ORACLE_THRESHOLD", "0.01")),
 )
-print(result)
-raise SystemExit(0 if result.verdict == "PASS" else 1)
+print(result.report)
+raise SystemExit(0 if result.oracle_result.verdict == "PASS" else 1)
 ```
 
 Add `.github/workflows/fhe-precision.yml`:
@@ -266,7 +274,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.11" }
-      - run: pip install fhe-oracle
+      - run: pip install fhe-oracle==0.7.1
       - run: python oracle_check.py
         env:
           ORACLE_THRESHOLD: "0.01"
@@ -280,8 +288,8 @@ Full template: [examples/github_action.yml](./examples/github_action.yml).
 - **Verdicts count every evaluation** — a violation seen during search or at
   the re-measurement makes the run `FAIL`, as does a class flip in rank modes;
   `search_max_error`, `remeasured_error` and `class_flip` report each part.
-- **Budgets are caps** — `n_trials` bounds model evaluations for `FHEOracle`
-  and `AutoOracle`, including `AutoOracle`'s probes.
+- **PASS needs the whole budget** (0.7.1) — `n_trials` evaluations are made, or
+  the verdict is `INCONCLUSIVE`. `AutoOracle`'s probes count toward it.
 - **`AutoOracle` vertex probe** — tries box vertices near the best probe
   points (study A above).
 - **Evaluation log** — `on_evaluation`, `JsonlEvaluationLog`, `read_log` and
@@ -402,7 +410,8 @@ See [CHANGELOG.md](./CHANGELOG.md) for the full list and migration notes.
 - **Pure-divergence mode** — CI-friendly, no FHE library required.
 - **Hybrid random + CMA-ES with warm-start** — `random_floor=0.3`
   on `FHEOracle` reserves a fraction of the budget for uniform
-  sampling, then warm-starts CMA-ES at the best random point.
+  sampling, then warm-starts CMA-ES at the best random point. The
+  default since 0.7.1 when `input_bounds` are set.
 - **IPOP / BIPOP restarts** — `restarts=N, bipop=True` on
   `FHEOracle` for multi-basin landscapes.
 - **Separable CMA-ES** — `separable=True` for axis-aligned

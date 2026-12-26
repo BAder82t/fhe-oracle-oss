@@ -72,7 +72,7 @@ _Boundary = tuple[Optional[list[float]], float, int]  # (vertex, divergence, eva
 _PROBE_SEED_SALT = 0xB0B3  # deterministic seed salt for probe RNG
 _BOUNDARY_TOP_K = 3  # probe points snapped to vertices
 _BOUNDARY_SHARE = 0.15  # max share of n_trials for the boundary probe
-_RESERVE = 3  # one search evaluation plus two re-measurements (search and pre-search witness)
+_RESERVE = 3  # evaluations kept for the inner run: its re-measurement and at least two search calls
 _RESERVE_1D_PREACT = 10  # PreactivationOracle's 1-D path spends max(budget, 9) + 1
 _OTHER_OBJECTIVES = ("adapter", "fitness", "multi_output")  # kwargs that change what is scored
 
@@ -644,39 +644,28 @@ class AutoOracle:
     ) -> OracleResult:
         """Run the inner search, merge any pre-search witness, count probe evaluations, tag."""
         self.last_oracle = oracle
-        result = oracle.run(n_trials=n_trials, threshold=threshold, **run_kwargs)
-        if presearch is not None:
-            result = self._merge_presearch(result, oracle, presearch)
         assert self.probe_result is not None
-        result.n_trials += self.probe_result.n_evals
+        used = self.probe_result.n_evals
+        if presearch is not None:
+            # The largest probe or boundary witness competes with the search's, before the re-measurement.
+            x_b, s_b, n_boundary = presearch
+            used += n_boundary
+            cands = [(s_b, x_b), (self.probe_result.best_divergence, self.probe_result.best_input)]
+            s, x = max(((s, x) for s, x in cands if x is not None),
+                       key=lambda c: c[0], default=(-np.inf, None))
+            if x is not None:
+                run_kwargs = {**run_kwargs, "_presearch": (list(x), float(s))}
+        result = oracle.run(n_trials=n_trials, threshold=threshold, **run_kwargs)
+        self._count(result, used, n_trials)
         return self._attach_meta(result, regime, strategy)
 
-    def _merge_presearch(
-        self, result: OracleResult, oracle: FHEOracle, boundary: _Boundary
-    ) -> OracleResult:
-        """Count boundary evaluations; a larger pre-search witness is re-measured like core's."""
-        x_b, s_b, used = boundary
+    @staticmethod
+    def _count(result: Any, used: int, inner_budget: int) -> None:
+        """Add the evaluations made before the inner run, and its re-measurement, to the counts."""
+        assert result.evals_completed is not None
         result.n_trials += used
-        cands: list[tuple[float, Optional[list[float]]]] = [(s_b, x_b)]
-        if self.probe_result is not None:
-            cands.append((self.probe_result.best_divergence, self.probe_result.best_input))
-        s, x = max(((s, x) for s, x in cands if x is not None),
-                   key=lambda c: c[0], default=(-np.inf, None))
-        if x is None or not s > result.max_error:
-            return result
-        # Same rule as FHEOracle.run: the counted evaluation and its re-measurement both count.
-        # _measure_divergence returns (error, noise_state, class_flip).
-        measured = oracle._measure_divergence(list(x), s)
-        if self._events is not None:
-            self._events(_event(0, "remeasure", x, error=measured[0]))
-        result.worst_input = list(x)
-        result.remeasured_error = float(measured[0])
-        result.noise_state = measured[1]
-        result.search_max_error = float(s)
-        result.max_error = max(float(s), float(measured[0]))
-        if result.max_error >= result.threshold:
-            result.verdict = "FAIL"
-        return result
+        result.evals_completed += used + 1
+        result.evals_requested = inner_budget + used + 1
 
     def _preactivation_oracle(self) -> PreactivationOracle:
         """PreactivationOracle whose model calls reach this run's event log, if any."""
@@ -757,8 +746,7 @@ class AutoOracle:
                 self._events,
             )
             used += boundary[2]
-        # Held back: the inner run's re-measurement, plus one for a pre-search witness.
-        remaining_budget = n_trials - used - (2 if merge else 1)
+        remaining_budget = n_trials - used - 1  # held back: the inner run's re-measurement
         presearch = boundary if merge else None
 
         if regime == Regime.FULL_DOMAIN_SATURATION:
@@ -835,7 +823,7 @@ class AutoOracle:
         if regime == Regime.PREACTIVATION_DOMINATED:
             preact = self._preactivation_oracle()
             results = preact.run(budget=remaining_budget, seeds=[seed], threshold=threshold)
-            results[0].n_trials += self.probe_result.n_evals
+            self._count(results[0], self.probe_result.n_evals, remaining_budget)
             return self._attach_meta(results[0], regime, "preactivation")
 
         # STANDARD -- dispatch to full CMA-ES. An earlier version routed

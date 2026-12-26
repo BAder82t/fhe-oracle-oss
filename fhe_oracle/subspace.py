@@ -394,6 +394,8 @@ class SubspaceOracle:
 
         evals_used_in_subsearches = 0
         fallback_taken = False
+        completed = probe_n
+        inner_kwargs = {"random_floor": 0.0, **self.oracle_kwargs}  # this class samples uniformly itself
 
         for proj_idx in range(self.n_projections):
             R = self._make_projection(rng)
@@ -424,11 +426,12 @@ class SubspaceOracle:
                     input_dim=self.k,
                     input_bounds=z_bounds_list,
                     seed=inner_seed,
-                    **self.oracle_kwargs,
+                    **inner_kwargs,
                 )
                 result = oracle.run(n_trials=this_budget, threshold=threshold)
                 budget_remaining -= this_budget
                 evals_used_in_subsearches += this_budget
+                completed += result.n_trials
 
                 # Record the best in-bounds divergence the fitness
                 # witnessed (clip penalty is excluded from this number).
@@ -466,13 +469,17 @@ class SubspaceOracle:
             if extra_max > best_error:
                 best_error = float(extra_max)
                 best_x = extra_x.copy()
+            completed += budget_remaining
             budget_remaining = 0
 
         # Build the result. If no inner CMA-ES result is available
         # (degenerate budgets), synthesise a minimal one.
+        early_ok = bool(inner_kwargs.get("allow_early_stop", False))
+        verdict = ("FAIL" if best_error >= threshold
+                   else "PASS" if completed >= n_trials or early_ok else "INCONCLUSIVE")
         if best_result is None:
             best_result = OracleResult(
-                verdict="FAIL" if best_error >= threshold else "PASS",
+                verdict=verdict,
                 max_error=float(best_error),
                 worst_input=best_x.tolist(),
                 threshold=float(threshold),
@@ -483,8 +490,11 @@ class SubspaceOracle:
         else:
             best_result.worst_input = best_x.tolist()
             best_result.max_error = float(best_error)
-            best_result.verdict = "FAIL" if best_error >= threshold else "PASS"
+            best_result.verdict = verdict
 
+        best_result.n_trials = completed
+        best_result.evals_requested = int(n_trials)
+        best_result.evals_completed = completed
         best_result.strategy_used = "subspace"
         best_result.subspace_dim = self.k
         best_result.n_projections = self.n_projections

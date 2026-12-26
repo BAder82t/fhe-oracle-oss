@@ -167,11 +167,11 @@ def test_presearch_witness_remeasurement_is_logged_last():
     result = AutoOracle(_zero, fhe, bounds, on_evaluation=events.append).run(
         n_trials=200, seed=1, threshold=0.01)
     remeasures = [e for e in events if e["kind"] == "remeasure"]
-    assert len(remeasures) == 2
+    assert len(remeasures) == 1
     assert events[-1] is remeasures[-1]
     assert events[-1]["x"] == result.worst_input
     assert events[-1]["error"] == result.remeasured_error
-    assert len(events) == result.n_trials + 2
+    assert len(events) == result.n_trials + 1 == result.evals_completed == 200
 
 
 def test_jsonl_log_end_to_end(tmp_path, monkeypatch):

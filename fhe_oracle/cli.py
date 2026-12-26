@@ -93,7 +93,7 @@ def _run_check(args: argparse.Namespace) -> int:
         **kwargs,
     )
     print(result.report)
-    return 0 if result.oracle_result.verdict == "PASS" else 1
+    return {"PASS": 0, "FAIL": 1}.get(result.oracle_result.verdict, 2)
 
 
 def main(argv: Optional[list[str]] = None) -> int:

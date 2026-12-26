@@ -21,17 +21,16 @@ def _mock_fhe_square_with_bug(x):
     return v + (0.1 if v > 4.0 else 0.0)
 
 
-# --- Regression: random_floor=0.0 must be bit-identical to baseline ---
+# --- Default random floor: 0.3 with bounds, 0.0 without ---
 
-def test_random_floor_zero_is_identity():
-    """rho=0 path must produce identical results to the current baseline."""
+def test_default_random_floor_is_0_3_with_bounds():
     oracle_a = FHEOracle(
         plaintext_fn=_square,
         fhe_fn=_square,
         input_dim=4,
         input_bounds=[(-1.0, 1.0)] * 4,
         seed=42,
-        random_floor=0.0,
+        random_floor=0.3,
     )
     res_a = oracle_a.run(n_trials=60, threshold=1e-6)
 
@@ -41,14 +40,33 @@ def test_random_floor_zero_is_identity():
         input_dim=4,
         input_bounds=[(-1.0, 1.0)] * 4,
         seed=42,
-        # Defaults: random_floor=0.0
     )
     res_b = oracle_b.run(n_trials=60, threshold=1e-6)
 
     assert res_a.max_error == res_b.max_error
     assert res_a.worst_input == res_b.worst_input
-    assert res_a.coverage_certificate is None
-    assert res_b.coverage_certificate is None
+    assert res_a.coverage_certificate == res_b.coverage_certificate
+    assert res_b.coverage_certificate.budget_rand == 18
+
+
+def test_default_random_floor_is_zero_without_bounds():
+    result = FHEOracle(plaintext_fn=_square, fhe_fn=_mock_fhe_square_with_bug, input_dim=3,
+                       seed=1).run(n_trials=50, threshold=1e-6)
+    assert result.coverage_certificate is None
+
+
+def test_default_random_floor_keeps_an_explicit_x0(monkeypatch):
+    import cma
+    starts = []
+    real = cma.CMAEvolutionStrategy
+    monkeypatch.setattr(cma, "CMAEvolutionStrategy",
+                        lambda x0, *a, **k: starts.append((list(x0), a[0])) or real(x0, *a, **k))
+    kw = dict(plaintext_fn=_square, fhe_fn=_mock_fhe_square_with_bug, input_dim=2,
+              input_bounds=[(-3.0, 3.0)] * 2, x0=[1.0, 2.0], seed=1)
+    FHEOracle(**kw).run(n_trials=50)
+    FHEOracle(**kw, random_floor=0.3).run(n_trials=50)
+    assert starts[0] == ([1.0, 2.0], 1.0)
+    assert starts[1][0] != [1.0, 2.0]  # an explicit floor still warm-starts, as before
 
 
 # --- Budget accounting: B_rand + B_cma = B total ---
@@ -151,13 +169,13 @@ def test_certificate_populated_with_rho_0_3():
 
 
 def test_certificate_none_when_rho_zero():
-    """Default rho=0 → no certificate."""
     oracle = FHEOracle(
         plaintext_fn=_square,
         fhe_fn=_square,
         input_dim=3,
         input_bounds=[(-1.0, 1.0)] * 3,
         seed=0,
+        random_floor=0.0,
     )
     result = oracle.run(n_trials=50, threshold=1e-6)
     assert result.coverage_certificate is None

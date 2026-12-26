@@ -188,9 +188,10 @@ def test_heuristic_seed_injection_requires_bounds_to_have_effect():
         plaintext_fn=_square, fhe_fn=_square, input_dim=3,
         seed=0, use_heuristic_seeds=True, heuristic_k=10,
     )
-    # Should not raise; injection is a no-op when bounds are None.
-    result = oracle.run(n_trials=40, threshold=1.0)
-    assert result.verdict in ("PASS", "FAIL")
+    # Injection is a no-op when bounds are None; flat scores then stop CMA-ES early.
+    with pytest.warns(RuntimeWarning, match="CMA-ES stopped early"):
+        result = oracle.run(n_trials=40, threshold=1.0)
+    assert result.verdict == "INCONCLUSIVE"
 
 
 def test_pure_divergence_defaults():

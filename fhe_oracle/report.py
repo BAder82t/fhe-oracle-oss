@@ -47,15 +47,28 @@ def to_markdown(
         Rendered under ``## Diagnostics`` when non-empty and verdict
         is FAIL.
     """
+    requested = getattr(result, "evals_requested", None)
+    completed = getattr(result, "evals_completed", None)
+    counts = f"**Trials:** {result.n_trials}  "
+    if requested is not None and completed is not None:
+        counts = f"**Evaluations:** {requested} requested, {completed} completed  "
     lines = [
         "# FHE Oracle Report",
         "",
         f"**Verdict:** {result.verdict}  ",
         f"**Max error:** {result.max_error:.6e}  ",
         f"**Threshold:** {result.threshold:.6e}  ",
-        f"**Trials:** {result.n_trials}  ",
+        counts,
         f"**Elapsed:** {result.elapsed_seconds:.2f}s  ",
         f"**Scheme:** {result.scheme}  ",
+    ]
+    stop = getattr(result, "cma_stop_reason", None)
+    if stop:
+        topup = getattr(result, "random_topup_evals", 0)
+        after = (f"the remaining {topup} evaluations were uniform random samples"
+                 if topup else "the rest of the budget was not spent")
+        lines.append(f"**CMA-ES stopped early:** {stop}; {after}  ")
+    lines += [
         "",
         "## Worst input",
         "",

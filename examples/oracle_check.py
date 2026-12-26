@@ -8,7 +8,7 @@ else (probe, search, shrink, localize, report) happens inside check().
 Run:
     pip install cma numpy
     python examples/oracle_check.py
-    echo $?   # 0 = PASS, 1 = FAIL
+    echo $?   # 0 = PASS, 1 = anything else
 
 Equivalent from the shell, no Python file needed at the call site:
     fhe-oracle check examples/oracle_check.py

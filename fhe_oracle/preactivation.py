@@ -89,15 +89,23 @@ class PreactivationResult:
     worst_input: Optional[list[float]] = None  # copy of x, for OracleResult parity
     scheme: str = "fhe_fn"
     noise_state: dict = field(default_factory=dict)
+    evals_requested: Optional[int] = None  # as on OracleResult
+    evals_completed: Optional[int] = None
+    early_stop_allowed: bool = False
 
     def __post_init__(self) -> None:
         if self.worst_input is None:
             self.worst_input = list(self.x)
 
     def apply_threshold(self, threshold: float) -> "PreactivationResult":
-        """Set ``threshold`` and the matching PASS/FAIL ``verdict``."""
+        """Set ``threshold`` and ``verdict``; a run short of its budget is INCONCLUSIVE, not PASS."""
         self.threshold = float(threshold)
-        self.verdict = "PASS" if self.max_error < self.threshold else "FAIL"
+        short = (self.evals_requested is not None and self.evals_completed is not None
+                 and self.evals_completed < self.evals_requested)
+        if not self.max_error < self.threshold:
+            self.verdict = "FAIL"
+        else:
+            self.verdict = "INCONCLUSIVE" if short and not self.early_stop_allowed else "PASS"
         return self
 
 
@@ -305,6 +313,9 @@ class PreactivationOracle:
                 clip_distance=clip_dist,
                 n_trials=res.n_trials,
                 elapsed_seconds=res.elapsed_seconds,
+                evals_requested=res.evals_requested,
+                evals_completed=res.evals_completed,
+                early_stop_allowed=bool(oracle_kwargs.get("allow_early_stop", False)),
             ))
         return _judge(results, threshold)
 
@@ -365,6 +376,8 @@ class PreactivationOracle:
                 z=[best_z],
                 clip_distance=clip_dist,
                 n_trials=n_evals,
+                evals_requested=int(budget),
+                evals_completed=n_evals,
                 elapsed_seconds=time.perf_counter() - t0,
             ))
         return results

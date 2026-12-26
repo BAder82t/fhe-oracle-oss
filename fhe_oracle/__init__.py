@@ -13,7 +13,7 @@ Public API
         input_bounds=[(-3.0, 3.0)] * 10,
     )
     result = oracle.run(n_trials=500, threshold=0.01)
-    print(result.verdict)      # "PASS" or "FAIL"
+    print(result.verdict)      # "PASS", "FAIL" or "INCONCLUSIVE"
     print(result.max_error)    # largest divergence found
     print(result.worst_input)  # input that triggered it
 """

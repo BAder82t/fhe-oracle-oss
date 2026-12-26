@@ -21,7 +21,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install FHE Oracle
-        run: pip install fhe-oracle
+        run: pip install fhe-oracle==0.7.1
 
       - name: Run Oracle
         run: python oracle_check.py
@@ -33,18 +33,16 @@ jobs:
 # Drop oracle_check.py at your repo root:
 #
 #   import os
-#   from fhe_oracle import FHEOracle
+#   from fhe_oracle import check
 #   from my_model import plaintext_fn, fhe_fn  # your code
 #
-#   oracle = FHEOracle(
-#       plaintext_fn=plaintext_fn,
-#       fhe_fn=fhe_fn,
-#       input_dim=10,
+#   result = check(
+#       plaintext_fn,
+#       fhe_fn,
 #       input_bounds=[(-3.0, 3.0)] * 10,
-#   )
-#   result = oracle.run(
 #       n_trials=int(os.environ.get("ORACLE_N_TRIALS", "500")),
 #       threshold=float(os.environ.get("ORACLE_THRESHOLD", "0.01")),
 #   )
-#   print(result)
-#   raise SystemExit(0 if result.verdict == "PASS" else 1)
+#   print(result.report)
+#   # Anything but PASS fails the job, including INCONCLUSIVE.
+#   raise SystemExit(0 if result.oracle_result.verdict == "PASS" else 1)

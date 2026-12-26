@@ -16,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from fhe_oracle import FHEOracle
+from fhe_oracle import check
 
 
 # 1. Your plaintext reference implementation.
@@ -37,14 +37,10 @@ def fhe_fn(x):
 
 
 if __name__ == "__main__":
-    oracle = FHEOracle(
-        plaintext_fn=plaintext_fn,
-        fhe_fn=fhe_fn,
-        input_dim=4,
-        input_bounds=[(-3.0, 3.0)] * 4,
-        seed=0,
-    )
-    result = oracle.run(n_trials=300, threshold=1e-3)
+    result = check(
+        plaintext_fn, fhe_fn, input_bounds=[(-3.0, 3.0)] * 4,
+        n_trials=300, threshold=1e-3, seed=0,
+    ).oracle_result
     print(result)
     print(f"verdict     = {result.verdict}")
     print(f"max_error   = {result.max_error:.6e}")

@@ -1,5 +1,70 @@
 # Changelog
 
+## 0.7.1
+
+### Fixed: `FHEOracle` could return a false PASS
+
+**Re-run any PASS you got from `FHEOracle` in 0.7.0 or earlier.** When the first
+scores were all equal, for example when most inputs have zero error, CMA-ES stopped
+after one generation. `FHEOracle` then returned `PASS` after as few as 8 evaluations,
+whatever `n_trials` was, and gave no warning.
+
+- **Affected versions:** every release on PyPI: 0.5.0, 0.5.1, 0.5.2, 0.6.0 and 0.7.0.
+  Each was run on the reproduction: a bug covering 1/12 of the box, 40 seeds,
+  `n_trials=500`. All missed it on 40 of 40 seeds; uniform random sampling found it on
+  40 of 40.
+- **How to spot one:** `result.n_trials` is lower than the `n_trials` you asked for.
+  Re-run the others too: with a small error that varies across the box, the search
+  could spend its budget there and miss the bug.
+- **Other settings:** `restarts`, `random_floor`, `run_hybrid` and `differential_test`
+  use the same search and could also stop short of the budget. Re-run their PASS
+  results.
+- **`AutoOracle` and `check()`:** they found the same bug on 40 of 40 seeds in 0.7.0,
+  because they probe the box first. Their inner search could still stop early: with
+  `n_trials=2000` on smooth error functions in 1, 2 and 4 dimensions, 0.7.0 returned
+  PASS after 257 to 1,482 evaluations. Re-run a PASS whose `n_trials` is more than 2
+  below what you asked for.
+- A FAIL is not affected.
+
+The fix:
+
+- If CMA-ES stops early, or the restarts run out, uniform random samples from
+  `input_bounds` spend the rest of `n_trials`.
+- A run that completed fewer evaluations than requested is never `PASS`. Without a
+  violation it is `INCONCLUSIVE`, a new verdict. With no `input_bounds` there is no
+  box to sample, so an early stop also raises a `RuntimeWarning`. `fhe-oracle check`
+  exits 2 for `INCONCLUSIVE`, and `run_hybrid` passes the verdict on.
+- `adaptive=True` stops early only once a violation is confirmed. In multi-output rank
+  modes, with a custom fitness and in `PreactivationOracle` it could stop on a high
+  score alone.
+- `allow_early_stop=True` accepts an early stop, and `PASS` is then possible.
+- Results have `evals_requested`, `evals_completed`, `cma_stop_reason` and
+  `random_topup_evals`. The Markdown report shows requested and completed evaluations
+  in place of `Trials`, and says when CMA-ES stopped early.
+
+After the fix, over 40 seeds and `n_trials=500`, `FHEOracle` finds bugs covering 8%
+and 5% of the box on every seed, and 2% on at least 39, with background error 0 or
+1e-7. Uniform random sampling finds all of them on every seed. For small bugs with
+little surrounding error, `FHEOracle` is therefore no better than random sampling.
+
+### Changed behaviour
+
+- **`random_floor` defaults to 0.3 when `input_bounds` are set** (it was 0.0). The
+  first 30% of `n_trials` are uniform random samples, and CMA-ES starts from the best
+  one. An explicit `x0` is kept as the start. The same seed now gives different
+  results from 0.7.0; pass `random_floor=0.0` for the old search. The new default also
+  applies to `differential_test` and to the inner search of `AutoOracle` and `check()`.
+- `AutoOracle` re-measures only the final witness. It used to reserve two evaluations
+  for this and often used one; now it spends exactly `n_trials`.
+- `SubspaceOracle` reports its total evaluations in `n_trials`, not those of its best
+  sub-search.
+
+### Documentation
+
+- The README example, the CI example, `examples/github_action.yml` and
+  `examples/quickstart.py` use `check()`. The CI examples pin `fhe-oracle==0.7.1`.
+- The published benchmarks were not re-run. They are labelled as predating 0.7.1.
+
 ## 0.7.0
 
 - `OpenFHEAdapter` construction failed on real OpenFHE (`EvalSumKeyGen` needs

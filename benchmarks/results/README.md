@@ -1,5 +1,8 @@
 # Benchmark Results
 
+> **Every result here predates 0.7.1 and was not re-run.** `FHEOracle defaults`
+> means `random_floor=0.0`, and CMA-ES could stop before spending the budget.
+
 Measured data from FHE Oracle experiments. Each CSV is paired with a
 description and a plain-English summary of what the numbers mean.
 

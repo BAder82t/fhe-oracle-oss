@@ -230,9 +230,9 @@ def test_result_n_trials_counts_every_evaluation_but_remeasurements(monkeypatch,
     result = AutoOracle(plain, fhe, bounds, n_probes=n_probes, **kwargs).run(
         n_trials=n_trials, seed=2 if case == "low_rank" else 1)
     assert result.strategy_used == strategy
-    assert 1 <= spent["n"] <= 2
-    assert calls["fhe"] == result.n_trials + spent["n"]
-    assert calls["fhe"] <= n_trials
+    assert spent["n"] == 1
+    assert calls["fhe"] == result.n_trials + 1 == result.evals_completed
+    assert calls["fhe"] == n_trials == result.evals_requested
 
 
 def test_check_report_counts_probe_evaluations(monkeypatch):
@@ -243,8 +243,8 @@ def test_check_report_counts_probe_evaluations(monkeypatch):
     out = check(plain, fhe, [(-3.0, 3.0)] * 8, n_trials=200, seed=1, shrink=False)
     n = out.oracle_result.n_trials
     assert calls["fhe"] == n + spent["n"]
-    assert n >= 200 - 2
-    assert f"**Trials:** {n}" in out.report
+    assert calls["fhe"] == 200
+    assert "**Evaluations:** 200 requested, 200 completed" in out.report
 
 
 def test_autooracle_rejects_budget_without_room_to_search():

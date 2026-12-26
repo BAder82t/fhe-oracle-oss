@@ -6,7 +6,8 @@ Three independent behaviours combined into one decision helper:
 
 1. **EARLY_STOP** -- if ``max_error >= threshold`` within the first
    ``early_stop_frac`` of the original budget, the witness is found
-   and continuing wastes evaluations. Stop and return FAIL.
+   and continuing wastes evaluations. Stop and return FAIL. ``FHEOracle``
+   first checks that a real violation was seen, not only a high fitness score.
 
 2. **AUTO_EXTEND** -- if at budget exhaustion the best error
    improved within the last ``climbing_window`` of evaluations, the

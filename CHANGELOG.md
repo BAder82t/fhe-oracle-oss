@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `OpenFHEAdapter` raises `ValueError` for a `security_level` other than 128, 192 or
+  256. It used to build a 128-bit context silently, so a caller asking for an
+  unsupported level was never told.
+
 ## 0.7.1
 
 ### Fixed: `FHEOracle` could return a false PASS

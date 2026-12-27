@@ -47,6 +47,7 @@ class _Ciphertext:
 
 class _CryptoContext:
     def __init__(self, params):
+        self.params = params
         self.batch = params.batch
         self.enabled: set[str] = set()
 
@@ -185,6 +186,17 @@ def test_default_output_length_keeps_elementwise_programs(fake_openfhe):
 def test_output_length_outside_slots_rejected(fake_openfhe, output_length):
     with pytest.raises(ValueError, match="output_length"):
         _lr_adapter(output_length=output_length)
+
+
+@pytest.mark.parametrize("level", [128, 192, 256])
+def test_security_level_maps_to_openfhe_enum(fake_openfhe, level):
+    assert _lr_adapter(security_level=level)._cc.params.security == level
+
+
+@pytest.mark.parametrize("level", [0, 100, 129, 512, "128", None, True])
+def test_unknown_security_level_rejected(fake_openfhe, level):
+    with pytest.raises(ValueError, match=r"security_level must be one of \(128, 192, 256\)"):
+        _lr_adapter(security_level=level)
 
 
 def test_noise_budget_uses_scale_mod_size(fake_openfhe):

@@ -116,9 +116,11 @@ class OpenFHEAdapter(FHEAdapter):
             192: openfhe.SecurityLevel.HEStd_192_classic,
             256: openfhe.SecurityLevel.HEStd_256_classic,
         }
-        params.SetSecurityLevel(
-            sec_map.get(security_level, openfhe.SecurityLevel.HEStd_128_classic)
-        )
+        if security_level not in sec_map:
+            raise ValueError(
+                f"security_level must be one of (128, 192, 256), got {security_level!r}"
+            )
+        params.SetSecurityLevel(sec_map[security_level])
 
         cc = openfhe.GenCryptoContext(params)
         cc.Enable(openfhe.PKESchemeFeature.PKE)

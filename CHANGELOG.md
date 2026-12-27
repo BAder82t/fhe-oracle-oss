@@ -6,7 +6,7 @@
 
 **Re-run any PASS you got from `FHEOracle` in 0.7.0 or earlier.** When the first
 scores were all equal, for example when most inputs have zero error, CMA-ES stopped
-after one generation. `FHEOracle` then returned `PASS` after as few as 8 evaluations,
+after one generation. `FHEOracle` then returned `PASS` after as few as 6 evaluations,
 whatever `n_trials` was, and gave no warning.
 
 - **Affected versions:** every release on PyPI: 0.5.0, 0.5.1, 0.5.2, 0.6.0 and 0.7.0.
